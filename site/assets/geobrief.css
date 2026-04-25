@@ -66,6 +66,25 @@ textarea:focus-visible,
   margin: 0 auto;
 }
 
+.site-nav {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.site-nav a {
+  min-height: 38px;
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.52);
+  border-radius: 6px;
+  color: #fff;
+  background: rgba(15, 76, 57, 0.7);
+  text-decoration: none;
+  text-shadow: 0 1px 10px rgba(0, 0, 0, 0.28);
+  font-weight: 800;
+}
+
 .topbar {
   display: flex;
   align-items: end;
@@ -416,4 +435,3 @@ td {
     font-size: 36px;
   }
 }
-

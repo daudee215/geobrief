@@ -34,6 +34,28 @@ Then open:
 http://127.0.0.1:8765/geobrief
 ```
 
+## Website
+
+The repo also includes a small tools website. Locally:
+
+```powershell
+python -m geobrief serve
+```
+
+Open:
+
+```text
+http://127.0.0.1:8765/
+```
+
+The public GitHub Pages site is designed to run as a static demo:
+
+```text
+https://daudee215.github.io/geobrief/
+```
+
+GeoBrief will use the Python API when running locally and fall back to browser-only analysis when opened from GitHub Pages.
+
 ## Example Output
 
 ```text

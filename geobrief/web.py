@@ -35,7 +35,10 @@ class GeoBriefWebHandler(BaseHTTPRequestHandler):
     server_version = "GeoBriefWeb/0.1"
 
     def do_GET(self) -> None:
-        if self.path in {"/", "/geobrief", "/geobrief/"}:
+        if self.path in {"/", "/tools", "/tools/"}:
+            self._serve_file(ROOT / "index.html", "text/html; charset=utf-8")
+            return
+        if self.path in {"/geobrief", "/geobrief/", "/site/geobrief.html"}:
             self._serve_file(SITE_DIR / "geobrief.html", "text/html; charset=utf-8")
             return
         if self.path == "/api/samples":
@@ -45,6 +48,14 @@ class GeoBriefWebHandler(BaseHTTPRequestHandler):
         if self.path.startswith("/assets/"):
             relative = self.path.removeprefix("/assets/")
             self._serve_static_asset(SITE_DIR / "assets" / relative)
+            return
+        if self.path.startswith("/site/assets/"):
+            relative = self.path.removeprefix("/site/assets/")
+            self._serve_static_asset(SITE_DIR / "assets" / relative)
+            return
+        if self.path.startswith("/sample_data/"):
+            relative = Path(self.path.removeprefix("/sample_data/")).name
+            self._serve_sample(SAMPLE_DIR / relative)
             return
         self._send_error(HTTPStatus.NOT_FOUND, "Not found")
 
@@ -93,6 +104,14 @@ class GeoBriefWebHandler(BaseHTTPRequestHandler):
             self._send_error(HTTPStatus.FORBIDDEN, "Forbidden")
             return
         content_type = mimetypes.guess_type(resolved.name)[0] or "application/octet-stream"
+        self._serve_file(resolved, content_type)
+
+    def _serve_sample(self, path: Path) -> None:
+        resolved = path.resolve()
+        if SAMPLE_DIR.resolve() not in resolved.parents or resolved.suffix.lower() not in ALLOWED_SUFFIXES:
+            self._send_error(HTTPStatus.FORBIDDEN, "Forbidden")
+            return
+        content_type = mimetypes.guess_type(resolved.name)[0] or "text/plain"
         self._serve_file(resolved, content_type)
 
     def _serve_file(self, path: Path, content_type: str) -> None:
@@ -165,4 +184,3 @@ class _payload_path:
     def __exit__(self, exc_type: object, exc: object, traceback: object) -> None:
         if self.temp_dir is not None:
             self.temp_dir.cleanup()
-

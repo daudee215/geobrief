@@ -94,6 +94,12 @@ class GeoBriefWebTests(unittest.TestCase):
         self.assertIn("<title>GeoBrief</title>", html)
         self.assertIn("Question Discovery", html)
 
+    def test_tools_homepage_is_served(self) -> None:
+        html = self._get("/")
+
+        self.assertIn("<title>GIS Tools Lab</title>", html)
+        self.assertIn("GeoBrief", html)
+
     def test_analyze_api_returns_semantic_profile(self) -> None:
         payload = self._post("/api/analyze", {"sample": "public_facilities.csv"})
 

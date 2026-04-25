@@ -46,11 +46,11 @@ elements.askButton.addEventListener("click", askQuestion);
 async function analyze() {
   setStatus("Analyzing");
   try {
-    const report = await postJson("/api/analyze", state.source);
+    const report = await requestAnalysis(state.source);
     state.report = report;
     renderReport(report);
     elements.askResultBlock.hidden = true;
-    setStatus("Ready");
+    setStatus(report.static_mode ? "Static demo" : "Ready");
   } catch (error) {
     setStatus("Error");
     renderError(error.message);
@@ -66,12 +66,34 @@ async function askQuestion() {
   setStatus("Assessing");
   try {
     const payload = { ...state.source, question };
-    const result = await postJson("/api/ask", payload);
+    const result = await requestAssessment(payload, question);
     renderAssessment(result.assessment);
-    setStatus("Ready");
+    setStatus(result.static_mode ? "Static demo" : "Ready");
   } catch (error) {
     setStatus("Error");
     renderError(error.message);
+  }
+}
+
+async function requestAnalysis(source) {
+  try {
+    return await postJson("/api/analyze", source);
+  } catch {
+    return analyzeInBrowser(source);
+  }
+}
+
+async function requestAssessment(payload, question) {
+  try {
+    return await postJson("/api/ask", payload);
+  } catch {
+    const report = state.report || (await analyzeInBrowser(payload));
+    return {
+      assessment: assessQuestionStatic(report.metadata, question),
+      metadata: report.metadata,
+      semantic_profile: report.semantic_profile,
+      static_mode: true,
+    };
   }
 }
 
@@ -187,6 +209,7 @@ function formatStatus(status) {
 }
 
 function escapeHtml(value) {
+  value = String(value);
   return value.replace(/[&<>"']/g, (char) => {
     const map = {
       "&": "&amp;",
@@ -201,3 +224,353 @@ function escapeHtml(value) {
 
 analyze();
 
+async function analyzeInBrowser(source) {
+  const dataset = await readBrowserDataset(source);
+  const profile = buildStaticSemanticProfile(dataset);
+  return {
+    metadata: dataset,
+    semantic_profile: profile,
+    questions: generateStaticQuestions(dataset, profile),
+    display_name: source.sample || source.filename || dataset.path,
+    static_mode: true,
+  };
+}
+
+async function readBrowserDataset(source) {
+  const filename = source.sample || source.filename || "upload.csv";
+  let content = source.content;
+  if (!content && source.sample) {
+    const response = await fetch(`../sample_data/${encodeURIComponent(source.sample)}`);
+    if (!response.ok) {
+      throw new Error("Static sample dataset could not be loaded.");
+    }
+    content = await response.text();
+  }
+  if (!content) {
+    throw new Error("File content is required.");
+  }
+  const suffix = filename.toLowerCase().split(".").pop();
+  if (suffix === "csv") {
+    return readCsvStatic(filename, content);
+  }
+  if (suffix === "geojson" || suffix === "json") {
+    return readGeoJsonStatic(filename, content);
+  }
+  throw new Error("Only CSV, GeoJSON, and JSON files are supported.");
+}
+
+function readCsvStatic(path, content) {
+  const rows = parseCsv(content);
+  if (!rows.length) {
+    throw new Error("CSV has no rows.");
+  }
+  const fieldNames = Object.keys(rows[0]);
+  const latField = fieldNames.find((name) => ["lat", "latitude", "y", "lat_dd"].includes(name.toLowerCase()));
+  const lonField = fieldNames.find((name) => ["lon", "lng", "long", "longitude", "x", "lon_dd"].includes(name.toLowerCase()));
+  const points = [];
+  if (latField && lonField) {
+    for (const row of rows) {
+      const lat = Number(row[latField]);
+      const lon = Number(row[lonField]);
+      if (Number.isFinite(lat) && Number.isFinite(lon) && lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180) {
+        points.push([lon, lat]);
+      }
+    }
+  }
+  return {
+    path,
+    format: "CSV",
+    feature_count: rows.length,
+    geometry_types: points.length ? ["Point"] : [],
+    crs: points.length ? "EPSG:4326" : null,
+    bbox: bboxFromPoints(points),
+    fields: inferStaticFields(rows, fieldNames),
+    sample_values: sampleValues(rows, fieldNames),
+  };
+}
+
+function readGeoJsonStatic(path, content) {
+  const payload = JSON.parse(content);
+  if (payload.type !== "FeatureCollection" || !Array.isArray(payload.features)) {
+    throw new Error("GeoJSON reader expects a FeatureCollection.");
+  }
+  const rows = payload.features.map((feature) => feature.properties || {});
+  const fieldNames = [...new Set(rows.flatMap((row) => Object.keys(row)))].sort();
+  const geometryTypes = [...new Set(payload.features.map((feature) => feature.geometry?.type).filter(Boolean))].sort();
+  const points = [];
+  for (const feature of payload.features) {
+    collectCoordinates(feature.geometry?.coordinates, points);
+  }
+  return {
+    path,
+    format: "GeoJSON",
+    feature_count: payload.features.length,
+    geometry_types: geometryTypes,
+    crs: "EPSG:4326 (assumed GeoJSON default)",
+    bbox: bboxFromPoints(points),
+    fields: inferStaticFields(rows, fieldNames),
+    sample_values: sampleValues(rows, fieldNames),
+  };
+}
+
+function parseCsv(content) {
+  const lines = content.trim().split(/\r?\n/);
+  const headers = splitCsvLine(lines[0]);
+  return lines.slice(1).filter(Boolean).map((line) => {
+    const values = splitCsvLine(line);
+    return Object.fromEntries(headers.map((header, index) => [header, values[index] || ""]));
+  });
+}
+
+function splitCsvLine(line) {
+  const values = [];
+  let current = "";
+  let quoted = false;
+  for (let index = 0; index < line.length; index += 1) {
+    const char = line[index];
+    if (char === '"' && line[index + 1] === '"') {
+      current += '"';
+      index += 1;
+    } else if (char === '"') {
+      quoted = !quoted;
+    } else if (char === "," && !quoted) {
+      values.push(current.trim());
+      current = "";
+    } else {
+      current += char;
+    }
+  }
+  values.push(current.trim());
+  return values;
+}
+
+function inferStaticFields(rows, fieldNames) {
+  return fieldNames.map((name) => {
+    const values = rows.map((row) => row[name]).filter((value) => value !== undefined && value !== "");
+    return {
+      name,
+      inferred_role: inferFieldRoleStatic(name, values),
+      data_type: inferDataTypeStatic(values),
+      non_null_count: values.length,
+      unique_count: new Set(values.map(String)).size,
+      examples: [...new Set(values.map(String))].slice(0, 5),
+    };
+  });
+}
+
+function inferFieldRoleStatic(name, values) {
+  const tokens = tokenize(name);
+  const patterns = {
+    coordinate: ["lat", "latitude", "lon", "lng", "long", "longitude", "x", "y"],
+    identifier: ["id", "uuid", "code", "fid", "objectid", "identifier"],
+    name: ["name", "title", "label"],
+    category: ["type", "class", "category", "status", "use", "kind"],
+    administrative_area: ["district", "ward", "county", "state", "region", "neighborhood"],
+    time: ["date", "year", "month", "time", "timestamp", "updated", "created", "opened"],
+    capacity: ["capacity", "seats", "beds", "places", "slots"],
+    population: ["population", "pop", "residents", "households"],
+    risk_indicator: ["risk", "hazard", "score", "index", "vulnerability", "exposure"],
+    measurement: ["area", "length", "height", "value", "amount", "count", "total", "density"],
+  };
+  for (const [role, words] of Object.entries(patterns)) {
+    if (words.some((word) => tokens.has(word))) {
+      return role;
+    }
+  }
+  const dataType = inferDataTypeStatic(values);
+  const uniqueRatio = new Set(values.map(String)).size / Math.max(values.length, 1);
+  if (dataType === "date") return "time";
+  if (dataType === "number") return uniqueRatio < 0.2 ? "category" : "measurement";
+  if (dataType === "text" && uniqueRatio < 0.5) return "category";
+  return "attribute";
+}
+
+function inferDataTypeStatic(values) {
+  if (!values.length) return "empty";
+  const numbers = values.filter((value) => Number.isFinite(Number(value))).length;
+  const dates = values.filter((value) => !Number.isNaN(Date.parse(value))).length;
+  if (numbers / values.length >= 0.9) return "number";
+  if (dates / values.length >= 0.7) return "date";
+  return "text";
+}
+
+function buildStaticSemanticProfile(metadata) {
+  const allText = [
+    metadata.path,
+    ...metadata.fields.map((field) => field.name),
+    ...Object.values(metadata.sample_values).flat(),
+  ].join(" ");
+  const theme = inferThemeStatic(allText);
+  const roles = new Set(metadata.fields.map((field) => field.inferred_role));
+  const capabilities = [];
+  if (metadata.geometry_types.length) capabilities.push("Map the dataset spatially.");
+  if (metadata.bbox) capabilities.push("Describe the geographic coverage and bounding extent.");
+  if (roles.has("category")) capabilities.push("Compare features by category or class.");
+  if (roles.has("administrative_area")) capabilities.push("Summarize records by administrative area.");
+  if (roles.has("time")) capabilities.push("Explore temporal patterns or updates.");
+  if (["capacity", "population", "measurement", "risk_indicator"].some((role) => roles.has(role))) {
+    capabilities.push("Rank or compare numeric indicators.");
+  }
+  const warnings = [];
+  if (!metadata.geometry_types.length) warnings.push("No geometry was detected.");
+  if (metadata.crs?.includes("4326")) {
+    warnings.push("Distance and area calculations should use a local projected CRS, not raw longitude/latitude.");
+  }
+  return {
+    likely_theme: theme.name,
+    likely_entity: inferEntityStatic(metadata),
+    confidence: theme.confidence,
+    capabilities: capabilities.length ? capabilities : ["Describe basic fields and record counts."],
+    warnings,
+    limitations: [
+      ...(roles.has("time") ? [] : ["Change-over-time questions are not supported without a date or time field."]),
+      ...(roles.has("population") ? [] : ["Equity or per-capita analysis needs population or demographic data."]),
+    ],
+    recommended_companion_data: ["administrative boundaries", "population or demographic layer", "street or walking network"],
+  };
+}
+
+function inferThemeStatic(text) {
+  const tokens = tokenize(text);
+  const themes = {
+    "education": ["school", "university", "college", "student", "education"],
+    "healthcare": ["hospital", "clinic", "doctor", "health", "medical", "pharmacy"],
+    "public services / facilities": ["facility", "service", "capacity", "public", "library", "office", "center"],
+    "parks / green space": ["park", "garden", "green", "recreation", "playground"],
+    "transportation": ["road", "street", "station", "stop", "route", "transit", "rail"],
+    "hazards / risk": ["risk", "hazard", "flood", "fire", "damage", "exposure", "vulnerability"],
+    "population / demographics": ["population", "income", "age", "household", "census", "density"],
+  };
+  let best = ["general geospatial dataset", 0];
+  for (const [theme, words] of Object.entries(themes)) {
+    const score = words.filter((word) => tokens.has(word)).length;
+    if (score > best[1]) best = [theme, score];
+  }
+  if (best[1] === 0) return { name: best[0], confidence: 0.35 };
+  return { name: best[0], confidence: Math.min(0.95, 0.45 + Math.log1p(best[1]) / 3).toFixed(2) };
+}
+
+function inferEntityStatic(metadata) {
+  const geometryTypes = new Set(metadata.geometry_types);
+  if (geometryTypes.has("Point")) return "point locations";
+  if (geometryTypes.has("Polygon") || geometryTypes.has("MultiPolygon")) return "area features";
+  if (geometryTypes.has("LineString") || geometryTypes.has("MultiLineString")) return "linear networks or routes";
+  return "tabular records";
+}
+
+function generateStaticQuestions(metadata) {
+  const signals = getSignalsStatic(metadata);
+  const templates = [
+    ["Where are the features located, and what is the overall spatial coverage?", "descriptive", ["geometry"], ["bbox"]],
+    ["Which categories or types appear most often?", "comparative", ["category"], ["geometry"]],
+    ["Which districts or neighborhoods contain the most features?", "administrative summary", ["geometry"], ["administrative_area"]],
+    ["Which places may be underserved relative to population or demand?", "equity / service access", ["geometry"], ["population", "administrative_area"]],
+    ["Which features are nearest to each other or to a second dataset?", "proximity", ["geometry"], ["projected_crs"]],
+    ["How have the features or indicators changed over time?", "temporal", ["time"], ["measurement", "category"]],
+    ["Which features have unusually high or low indicator values?", "outlier / ranking", ["measurement"], ["geometry", "category"]],
+    ["Is the dataset structurally ready for GIS analysis?", "data quality", [], ["geometry", "crs", "category"]],
+  ];
+  return templates.map(([question, category, required, helpful]) => {
+    const missingRequired = required.filter((item) => !signals.has(item));
+    const missingHelpful = helpful.filter((item) => !signals.has(item));
+    const status = missingRequired.length ? "not_answerable" : missingHelpful.length ? "partially_answerable" : "answerable";
+    return {
+      question,
+      category,
+      status,
+      reason: status === "answerable"
+        ? "The dataset includes the core signals needed for this question."
+        : "The core question needs companion data or preparation.",
+      available: [...required, ...helpful].filter((item) => signals.has(item)),
+      missing: [...missingRequired, ...missingHelpful],
+      suggested_workflow: ["Review available fields", "Add missing companion data if needed", "Run the GIS analysis"],
+    };
+  }).sort((a, b) => ["answerable", "partially_answerable", "not_answerable"].indexOf(a.status) - ["answerable", "partially_answerable", "not_answerable"].indexOf(b.status));
+}
+
+function assessQuestionStatic(metadata, question) {
+  const signals = getSignalsStatic(metadata);
+  const tokens = tokenize(question);
+  const required = new Set();
+  const helpful = new Set();
+  let category = "data exploration";
+  if (tokens.has("where") || tokens.has("located") || tokens.has("map")) {
+    required.add("geometry");
+    helpful.add("bbox");
+    category = "descriptive";
+  }
+  if (["district", "districts", "neighborhood", "neighborhoods", "region"].some((word) => tokens.has(word))) {
+    required.add("geometry");
+    helpful.add("administrative_area");
+    category = "administrative summary";
+  }
+  if (["near", "nearest", "within", "distance", "access", "buffer"].some((word) => tokens.has(word))) {
+    required.add("geometry");
+    helpful.add("projected_crs");
+    category = "proximity";
+  }
+  if (["population", "people", "residents", "equity", "underserved", "demand", "capita"].some((word) => tokens.has(word))) {
+    required.add("geometry");
+    helpful.add("population");
+    category = "equity / service access";
+  }
+  if (["change", "changed", "trend", "time", "year", "before", "after"].some((word) => tokens.has(word))) {
+    required.add("time");
+    helpful.add("measurement");
+    category = "temporal";
+  }
+  if (["type", "types", "category", "class", "status"].some((word) => tokens.has(word))) {
+    required.add("category");
+    category = "comparative";
+  }
+  if (!required.size && !helpful.size) helpful.add("geometry");
+  const missingRequired = [...required].filter((item) => !signals.has(item));
+  const missingHelpful = [...helpful].filter((item) => !signals.has(item));
+  const status = missingRequired.length ? "not_answerable" : missingHelpful.length ? "partially_answerable" : "answerable";
+  return {
+    question,
+    category,
+    status,
+    reason: status === "answerable"
+      ? "The dataset includes the main signals needed for this question."
+      : "The core question is possible, but stronger analysis needs companion data or preparation.",
+    available: [...required, ...helpful].filter((item) => signals.has(item)),
+    missing: [...missingRequired, ...missingHelpful],
+    suggested_workflow: ["Confirm field meanings", "Add missing companion data", "Run the appropriate GIS operation"],
+  };
+}
+
+function getSignalsStatic(metadata) {
+  const roles = new Set(metadata.fields.map((field) => field.inferred_role));
+  const signals = new Set([...roles]);
+  if (metadata.geometry_types.length) signals.add("geometry");
+  if (metadata.bbox) signals.add("bbox");
+  if (metadata.crs) signals.add("crs");
+  if (metadata.crs && !metadata.crs.includes("4326")) signals.add("projected_crs");
+  if (["capacity", "population", "measurement", "risk_indicator"].some((role) => roles.has(role))) signals.add("measurement");
+  return signals;
+}
+
+function sampleValues(rows, fieldNames) {
+  return Object.fromEntries(fieldNames.map((field) => [field, [...new Set(rows.map((row) => row[field]).filter(Boolean).map(String))].slice(0, 5)]));
+}
+
+function bboxFromPoints(points) {
+  if (!points.length) return null;
+  const xs = points.map((point) => point[0]);
+  const ys = points.map((point) => point[1]);
+  return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+}
+
+function collectCoordinates(value, points) {
+  if (!Array.isArray(value)) return;
+  if (value.length >= 2 && Number.isFinite(Number(value[0])) && Number.isFinite(Number(value[1]))) {
+    points.push([Number(value[0]), Number(value[1])]);
+    return;
+  }
+  value.forEach((child) => collectCoordinates(child, points));
+}
+
+function tokenize(text) {
+  return new Set(String(text).toLowerCase().split(/[^a-z0-9]+/).filter(Boolean));
+}
