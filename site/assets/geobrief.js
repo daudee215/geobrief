@@ -351,7 +351,7 @@ function renderMap(preview) {
     }).addTo(mapInstance);
     elements.mapMeta.textContent = `${preview.featureCount} feature(s)`;
   } else if (preview.points?.length) {
-    mapLayer = L.layerGroup(
+    mapLayer = L.featureGroup(
       preview.points.map((point) =>
         L.circleMarker([point[1], point[0]], {
           radius: 5,
@@ -368,6 +368,8 @@ function renderMap(preview) {
   const bounds = mapLayer.getBounds?.();
   if (bounds && bounds.isValid()) {
     mapInstance.fitBounds(bounds, { padding: [24, 24], maxZoom: 14 });
+  } else {
+    mapInstance.setView([20, 0], 2);
   }
   setTimeout(() => mapInstance.invalidateSize(), 60);
 }
