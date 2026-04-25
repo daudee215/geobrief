@@ -1,0 +1,12 @@
+{
+  "name": "geobrief-web",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "test:e2e": "playwright test tests/e2e/geobrief.spec.js --reporter=line"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.59.1"
+  }
+}
+

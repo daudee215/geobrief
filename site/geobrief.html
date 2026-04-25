@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>GeoBrief</title>
+    <link rel="stylesheet" href="/assets/geobrief.css">
+  </head>
+  <body>
+    <main class="app-shell">
+      <section class="workspace" aria-labelledby="page-title">
+        <header class="topbar">
+          <div>
+            <p class="eyebrow">Semantic GIS intelligence</p>
+            <h1 id="page-title">GeoBrief</h1>
+          </div>
+          <div class="status-pill" id="status">Ready</div>
+        </header>
+
+        <div class="layout-grid">
+          <aside class="control-panel" aria-label="Dataset controls">
+            <div class="section-title">Dataset</div>
+            <div class="sample-row">
+              <select id="sampleSelect" aria-label="Sample dataset">
+                <option value="public_facilities.csv">public_facilities.csv</option>
+                <option value="parks.geojson">parks.geojson</option>
+              </select>
+              <button id="sampleButton" type="button">Load</button>
+            </div>
+
+            <label class="drop-zone" for="fileInput">
+              <span class="drop-zone-title">Upload CSV or GeoJSON</span>
+              <span id="fileName">No file selected</span>
+              <input id="fileInput" type="file" accept=".csv,.geojson,.json">
+            </label>
+
+            <button id="analyzeButton" class="primary-button" type="button">Analyze dataset</button>
+
+            <div class="section-title">Question</div>
+            <textarea id="questionInput" rows="4">Which districts are underserved relative to population?</textarea>
+            <button id="askButton" type="button">Assess question</button>
+
+            <div class="mini-stack" id="metadataSummary" aria-live="polite"></div>
+          </aside>
+
+          <section class="results-panel" aria-live="polite">
+            <div class="summary-band">
+              <div>
+                <span class="metric-label">Theme</span>
+                <strong id="themeValue">Waiting for dataset</strong>
+              </div>
+              <div>
+                <span class="metric-label">Entity</span>
+                <strong id="entityValue">-</strong>
+              </div>
+              <div>
+                <span class="metric-label">Confidence</span>
+                <strong id="confidenceValue">-</strong>
+              </div>
+              <div>
+                <span class="metric-label">Features</span>
+                <strong id="featureValue">-</strong>
+              </div>
+            </div>
+
+            <div class="content-grid">
+              <section class="panel-block">
+                <div class="block-heading">
+                  <h2>Capabilities</h2>
+                </div>
+                <ul id="capabilitiesList" class="signal-list"></ul>
+              </section>
+
+              <section class="panel-block">
+                <div class="block-heading">
+                  <h2>Warnings</h2>
+                </div>
+                <ul id="warningsList" class="signal-list warning-list"></ul>
+              </section>
+            </div>
+
+            <section class="panel-block">
+              <div class="block-heading">
+                <h2>Question Discovery</h2>
+              </div>
+              <div id="questionsList" class="question-list"></div>
+            </section>
+
+            <section class="panel-block" id="askResultBlock" hidden>
+              <div class="block-heading">
+                <h2>Question Assessment</h2>
+              </div>
+              <div id="askResult" class="assessment-box"></div>
+            </section>
+
+            <section class="panel-block">
+              <div class="block-heading">
+                <h2>Fields</h2>
+              </div>
+              <div class="table-scroll">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Field</th>
+                      <th>Role</th>
+                      <th>Type</th>
+                      <th>Non-null</th>
+                      <th>Unique</th>
+                    </tr>
+                  </thead>
+                  <tbody id="fieldsTable"></tbody>
+                </table>
+              </div>
+            </section>
+          </section>
+        </div>
+      </section>
+    </main>
+
+    <script src="/assets/geobrief.js"></script>
+  </body>
+</html>
+

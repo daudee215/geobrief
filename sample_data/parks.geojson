@@ -1,0 +1,36 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "park_id": "p1",
+        "name": "River Park",
+        "district": "Mitte",
+        "area_ha": 18.5,
+        "opened": "2001-05-12",
+        "status": "open"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[[13.40, 52.51], [13.42, 52.51], [13.42, 52.53], [13.40, 52.53], [13.40, 52.51]]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "park_id": "p2",
+        "name": "South Garden",
+        "district": "Neukolln",
+        "area_ha": 9.2,
+        "opened": "2010-09-01",
+        "status": "open"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[[13.43, 52.47], [13.45, 52.47], [13.45, 52.49], [13.43, 52.49], [13.43, 52.47]]]
+      }
+    }
+  ]
+}
+

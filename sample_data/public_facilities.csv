@@ -1,0 +1,7 @@
+facility_id,name,type,district,capacity,latitude,longitude,opened_year,status
+1,North Library,Library,Mitte,120,52.5208,13.4095,1998,open
+2,East Health Center,Clinic,Friedrichshain,80,52.5152,13.4541,2011,open
+3,West Youth Center,Community Center,Charlottenburg,150,52.5067,13.3047,2005,renovation
+4,South Learning Hub,School,Neukolln,300,52.4812,13.4350,2018,open
+5,Green Play Space,Park,Kreuzberg,60,52.4999,13.4180,2002,open
+
