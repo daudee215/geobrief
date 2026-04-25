@@ -23,6 +23,8 @@ The goal is not to be another GIS converter. GeoBrief answers a more useful firs
 ```powershell
 python -m geobrief inspect sample_data/public_facilities.csv
 python -m geobrief inspect sample_data/parks.geojson --format json
+python -m geobrief inspect sample_data/transit_stops.csv
+python -m geobrief inspect sample_data/flood_zones.geojson
 python -m geobrief inspect sample_data/public_facilities.csv --output reports/public_facilities.md
 python -m geobrief ask sample_data/public_facilities.csv "Which districts are underserved relative to population?"
 python -m geobrief serve

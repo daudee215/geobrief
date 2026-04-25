@@ -3,7 +3,20 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>GeoBrief</title>
+    <title>GeoBrief — semantic GIS dataset analysis</title>
+    <meta name="description" content="GeoBrief reads GIS datasets, infers what they're about, proposes useful spatial questions, and checks which questions are answerable from the available fields.">
+
+    <meta property="og:type" content="website">
+    <meta property="og:title" content="GeoBrief — semantic GIS dataset analysis">
+    <meta property="og:description" content="Reads GIS datasets, infers semantic metadata, and shows which spatial questions the data can actually answer.">
+    <meta property="og:url" content="https://daudee215.github.io/geobrief/site/geobrief.html">
+    <meta name="twitter:card" content="summary">
+    <meta name="twitter:title" content="GeoBrief — semantic GIS dataset analysis">
+    <meta name="twitter:description" content="Reads GIS datasets, infers semantic metadata, and shows which spatial questions the data can actually answer.">
+
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230f4c39'/%3E%3Ccircle cx='32' cy='32' r='16' fill='none' stroke='%23ffffff' stroke-width='3'/%3E%3Cpath d='M16 32h32M32 16c5 5 5 27 0 32M32 16c-5 5-5 27 0 32' fill='none' stroke='%23ffffff' stroke-width='2'/%3E%3C/svg%3E">
+
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
     <link rel="stylesheet" href="assets/geobrief.css">
   </head>
   <body>
@@ -11,15 +24,16 @@
       <section class="workspace" aria-labelledby="page-title">
         <nav class="site-nav" aria-label="Website">
           <a href="../index.html">Tools</a>
-          <a href="https://github.com/daudee215/geobrief">GitHub</a>
+          <a href="https://github.com/daudee215/geobrief" target="_blank" rel="noopener">GitHub</a>
         </nav>
 
         <header class="topbar">
           <div>
             <p class="eyebrow">Semantic GIS intelligence</p>
             <h1 id="page-title">GeoBrief</h1>
+            <p class="lede">Drop a CSV or GeoJSON and see what spatial questions the data can actually answer.</p>
           </div>
-          <div class="status-pill" id="status">Ready</div>
+          <div class="status-pill" id="status" role="status" aria-live="polite">Idle</div>
         </header>
 
         <div class="layout-grid">
@@ -29,99 +43,135 @@
               <select id="sampleSelect" aria-label="Sample dataset">
                 <option value="public_facilities.csv">public_facilities.csv</option>
                 <option value="parks.geojson">parks.geojson</option>
+                <option value="transit_stops.csv">transit_stops.csv</option>
+                <option value="flood_zones.geojson">flood_zones.geojson</option>
               </select>
               <button id="sampleButton" type="button">Load</button>
             </div>
 
-            <label class="drop-zone" for="fileInput">
-              <span class="drop-zone-title">Upload CSV or GeoJSON</span>
+            <label class="drop-zone" for="fileInput" id="dropZone">
+              <span class="drop-zone-title">Upload or drop CSV / GeoJSON</span>
               <span id="fileName">No file selected</span>
               <input id="fileInput" type="file" accept=".csv,.geojson,.json">
             </label>
+            <p class="static-hint" id="staticHint" hidden>Browser-only mode — files are parsed locally; nothing is uploaded.</p>
 
             <button id="analyzeButton" class="primary-button" type="button">Analyze dataset</button>
 
             <div class="section-title">Question</div>
-            <textarea id="questionInput" rows="4">Which districts are underserved relative to population?</textarea>
+            <textarea id="questionInput" rows="4" aria-describedby="questionHint">Which districts are underserved relative to population?</textarea>
+            <p id="questionHint" class="hint">Tip: press Ctrl/Cmd + Enter to assess.</p>
             <button id="askButton" type="button">Assess question</button>
 
-            <div class="mini-stack" id="metadataSummary" aria-live="polite"></div>
+            <div class="mini-stack" id="metadataSummary"></div>
           </aside>
 
           <section class="results-panel" aria-live="polite">
-            <div class="summary-band">
-              <div>
-                <span class="metric-label">Theme</span>
-                <strong id="themeValue">Waiting for dataset</strong>
-              </div>
-              <div>
-                <span class="metric-label">Entity</span>
-                <strong id="entityValue">-</strong>
-              </div>
-              <div>
-                <span class="metric-label">Confidence</span>
-                <strong id="confidenceValue">-</strong>
-              </div>
-              <div>
-                <span class="metric-label">Features</span>
-                <strong id="featureValue">-</strong>
-              </div>
+            <div class="empty-state" id="emptyState">
+              <div class="empty-icon" aria-hidden="true">◎</div>
+              <h2>Pick a sample or upload a file</h2>
+              <p>GeoBrief will infer the dataset theme, propose useful spatial questions, and show which ones the data can answer.</p>
+              <button id="emptyStateButton" type="button" class="primary-button">Try the public facilities sample</button>
             </div>
 
-            <div class="content-grid">
+            <div class="report-content" id="reportContent" hidden>
+              <div class="summary-band">
+                <div>
+                  <span class="metric-label">Theme</span>
+                  <strong id="themeValue">—</strong>
+                </div>
+                <div>
+                  <span class="metric-label">Entity</span>
+                  <strong id="entityValue">—</strong>
+                </div>
+                <div>
+                  <span class="metric-label">Confidence</span>
+                  <strong id="confidenceValue">—</strong>
+                </div>
+                <div>
+                  <span class="metric-label">Features</span>
+                  <strong id="featureValue">—</strong>
+                </div>
+              </div>
+
+              <section class="panel-block map-block" id="mapBlock" hidden>
+                <div class="block-heading">
+                  <h2>Map preview</h2>
+                  <span class="block-meta" id="mapMeta"></span>
+                </div>
+                <div id="mapContainer" class="map-container"></div>
+              </section>
+
+              <div class="content-grid">
+                <section class="panel-block">
+                  <div class="block-heading">
+                    <h2>Capabilities</h2>
+                  </div>
+                  <ul id="capabilitiesList" class="signal-list"></ul>
+                </section>
+
+                <section class="panel-block">
+                  <div class="block-heading">
+                    <h2>Warnings</h2>
+                  </div>
+                  <ul id="warningsList" class="signal-list warning-list"></ul>
+                </section>
+              </div>
+
               <section class="panel-block">
                 <div class="block-heading">
-                  <h2>Capabilities</h2>
+                  <h2>Question discovery</h2>
+                  <div class="export-row">
+                    <button id="downloadMd" type="button" class="ghost-button">Download .md</button>
+                    <button id="downloadJson" type="button" class="ghost-button">Download .json</button>
+                  </div>
                 </div>
-                <ul id="capabilitiesList" class="signal-list"></ul>
+                <div id="questionsList" class="question-list"></div>
+                <details id="blockedQuestions" class="blocked-questions" hidden>
+                  <summary><span id="blockedCount">0</span> question(s) need additional data</summary>
+                  <div id="blockedQuestionsList" class="question-list"></div>
+                </details>
+              </section>
+
+              <section class="panel-block" id="askResultBlock" hidden>
+                <div class="block-heading">
+                  <h2>Question assessment</h2>
+                </div>
+                <div id="askResult" class="assessment-box"></div>
               </section>
 
               <section class="panel-block">
                 <div class="block-heading">
-                  <h2>Warnings</h2>
+                  <h2>Fields</h2>
                 </div>
-                <ul id="warningsList" class="signal-list warning-list"></ul>
+                <div class="table-scroll">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Field</th>
+                        <th>Role</th>
+                        <th>Type</th>
+                        <th>Non-null</th>
+                        <th>Unique</th>
+                      </tr>
+                    </thead>
+                    <tbody id="fieldsTable"></tbody>
+                  </table>
+                </div>
               </section>
             </div>
-
-            <section class="panel-block">
-              <div class="block-heading">
-                <h2>Question Discovery</h2>
-              </div>
-              <div id="questionsList" class="question-list"></div>
-            </section>
-
-            <section class="panel-block" id="askResultBlock" hidden>
-              <div class="block-heading">
-                <h2>Question Assessment</h2>
-              </div>
-              <div id="askResult" class="assessment-box"></div>
-            </section>
-
-            <section class="panel-block">
-              <div class="block-heading">
-                <h2>Fields</h2>
-              </div>
-              <div class="table-scroll">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Field</th>
-                      <th>Role</th>
-                      <th>Type</th>
-                      <th>Non-null</th>
-                      <th>Unique</th>
-                    </tr>
-                  </thead>
-                  <tbody id="fieldsTable"></tbody>
-                </table>
-              </div>
-            </section>
           </section>
         </div>
+
+        <footer class="site-footer">
+          <span>Built by <a href="https://daudee.com" target="_blank" rel="noopener">Daud</a></span>
+          <span>·</span>
+          <a href="https://github.com/daudee215/geobrief" target="_blank" rel="noopener">View source on GitHub</a>
+        </footer>
       </section>
     </main>
 
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
     <script src="assets/geobrief.js"></script>
   </body>
 </html>

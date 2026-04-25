@@ -1,0 +1,16 @@
+stop_id,name,route,mode,daily_riders,wheelchair_access,latitude,longitude,opened_year
+T-001,Hauptbahnhof,U5,subway,28400,yes,52.5251,13.3690,2015
+T-002,Brandenburger Tor,U5,subway,18200,yes,52.5165,13.3777,2009
+T-003,Alexanderplatz,U2,subway,41200,yes,52.5219,13.4132,1913
+T-004,Friedrichstrasse,S1,sbahn,32600,yes,52.5202,13.3870,1882
+T-005,Potsdamer Platz,S1,sbahn,21900,yes,52.5096,13.3760,1939
+T-006,Warschauer Strasse,U1,subway,15800,no,52.5051,13.4490,1902
+T-007,Zoologischer Garten,U2,subway,24300,yes,52.5067,13.3324,1902
+T-008,Kottbusser Tor,U1,subway,12700,no,52.4992,13.4178,1928
+T-009,Hermannplatz,U7,subway,17400,yes,52.4869,13.4244,1926
+T-010,Schoenhauser Allee,U2,subway,14100,yes,52.5494,13.4150,1913
+T-011,Tempelhof,S2,sbahn,9800,no,52.4699,13.3856,1933
+T-012,Ostkreuz,S3,sbahn,38900,yes,52.5031,13.4691,1882
+T-013,Gesundbrunnen,S1,sbahn,22500,yes,52.5489,13.3884,1872
+T-014,Westkreuz,S5,sbahn,11200,no,52.5009,13.2848,1928
+T-015,Suedkreuz,S2,sbahn,16700,yes,52.4754,13.3651,2006

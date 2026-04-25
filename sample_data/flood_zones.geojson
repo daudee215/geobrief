@@ -1,0 +1,81 @@
+{
+  "type": "FeatureCollection",
+  "name": "berlin_flood_zones_demo",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "zone_id": "FZ-01",
+        "name": "Spree Mitte",
+        "risk_level": "high",
+        "river": "Spree",
+        "population_at_risk": 4200,
+        "last_assessed": "2024-06-15"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[[13.395, 52.515], [13.430, 52.515], [13.430, 52.522], [13.395, 52.522], [13.395, 52.515]]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "zone_id": "FZ-02",
+        "name": "Treptow Lowlands",
+        "risk_level": "moderate",
+        "river": "Spree",
+        "population_at_risk": 1850,
+        "last_assessed": "2024-04-02"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[[13.455, 52.488], [13.490, 52.488], [13.490, 52.500], [13.455, 52.500], [13.455, 52.488]]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "zone_id": "FZ-03",
+        "name": "Havel Bend",
+        "risk_level": "high",
+        "river": "Havel",
+        "population_at_risk": 3100,
+        "last_assessed": "2024-08-21"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[[13.180, 52.430], [13.220, 52.430], [13.220, 52.450], [13.180, 52.450], [13.180, 52.430]]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "zone_id": "FZ-04",
+        "name": "Tegel Wetlands",
+        "risk_level": "low",
+        "river": "Tegeler See",
+        "population_at_risk": 540,
+        "last_assessed": "2023-11-09"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[[13.260, 52.575], [13.290, 52.575], [13.290, 52.595], [13.260, 52.595], [13.260, 52.575]]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "zone_id": "FZ-05",
+        "name": "Mueggelsee Edge",
+        "risk_level": "moderate",
+        "river": "Mueggelsee",
+        "population_at_risk": 980,
+        "last_assessed": "2024-03-30"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[[13.620, 52.430], [13.660, 52.430], [13.660, 52.450], [13.620, 52.450], [13.620, 52.430]]]
+      }
+    }
+  ]
+}

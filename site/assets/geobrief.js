@@ -1,7 +1,12 @@
 const state = {
-  source: { sample: "public_facilities.csv" },
+  source: null,
   report: null,
+  preview: null,
 };
+
+let cachedStaticMode = null;
+let mapInstance = null;
+let mapLayer = null;
 
 const elements = {
   status: document.querySelector("#status"),
@@ -9,6 +14,8 @@ const elements = {
   sampleButton: document.querySelector("#sampleButton"),
   fileInput: document.querySelector("#fileInput"),
   fileName: document.querySelector("#fileName"),
+  dropZone: document.querySelector("#dropZone"),
+  staticHint: document.querySelector("#staticHint"),
   analyzeButton: document.querySelector("#analyzeButton"),
   askButton: document.querySelector("#askButton"),
   questionInput: document.querySelector("#questionInput"),
@@ -23,7 +30,22 @@ const elements = {
   fieldsTable: document.querySelector("#fieldsTable"),
   askResultBlock: document.querySelector("#askResultBlock"),
   askResult: document.querySelector("#askResult"),
+  emptyState: document.querySelector("#emptyState"),
+  emptyStateButton: document.querySelector("#emptyStateButton"),
+  reportContent: document.querySelector("#reportContent"),
+  mapBlock: document.querySelector("#mapBlock"),
+  mapContainer: document.querySelector("#mapContainer"),
+  mapMeta: document.querySelector("#mapMeta"),
+  blockedQuestions: document.querySelector("#blockedQuestions"),
+  blockedCount: document.querySelector("#blockedCount"),
+  blockedQuestionsList: document.querySelector("#blockedQuestionsList"),
+  downloadMd: document.querySelector("#downloadMd"),
+  downloadJson: document.querySelector("#downloadJson"),
 };
+
+if (probableStaticHost()) {
+  elements.staticHint.hidden = false;
+}
 
 elements.sampleButton.addEventListener("click", () => {
   state.source = { sample: elements.sampleSelect.value };
@@ -35,43 +57,98 @@ elements.sampleButton.addEventListener("click", () => {
 elements.fileInput.addEventListener("change", async () => {
   const file = elements.fileInput.files[0];
   if (!file) return;
+  await loadFileIntoState(file);
+});
+
+elements.dropZone.addEventListener("dragover", (event) => {
+  event.preventDefault();
+  elements.dropZone.classList.add("drag-active");
+});
+elements.dropZone.addEventListener("dragleave", () => {
+  elements.dropZone.classList.remove("drag-active");
+});
+elements.dropZone.addEventListener("drop", async (event) => {
+  event.preventDefault();
+  elements.dropZone.classList.remove("drag-active");
+  const file = event.dataTransfer?.files?.[0];
+  if (!file) return;
+  await loadFileIntoState(file);
+  analyze();
+});
+
+elements.analyzeButton.addEventListener("click", () => {
+  if (!state.source) {
+    state.source = { sample: elements.sampleSelect.value };
+  }
+  analyze();
+});
+
+elements.askButton.addEventListener("click", askQuestion);
+
+elements.questionInput.addEventListener("keydown", (event) => {
+  if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+    event.preventDefault();
+    askQuestion();
+  }
+});
+
+elements.emptyStateButton.addEventListener("click", () => {
+  elements.sampleSelect.value = "public_facilities.csv";
+  state.source = { sample: "public_facilities.csv" };
+  analyze();
+});
+
+elements.downloadMd.addEventListener("click", () => downloadReport("markdown"));
+elements.downloadJson.addEventListener("click", () => downloadReport("json"));
+
+async function loadFileIntoState(file) {
   elements.fileName.textContent = file.name;
   const content = await file.text();
   state.source = { filename: file.name, content };
-});
-
-elements.analyzeButton.addEventListener("click", analyze);
-elements.askButton.addEventListener("click", askQuestion);
+}
 
 async function analyze() {
-  setStatus("Analyzing");
+  if (!state.source) return;
+  setStatus("Analyzing", "working");
+  setAnalyzeButtonLoading(true);
   try {
-    const report = await requestAnalysis(state.source);
+    const [report, preview] = await Promise.all([
+      requestAnalysis(state.source),
+      buildPreview(state.source),
+    ]);
     state.report = report;
+    state.preview = preview;
+    elements.emptyState.hidden = true;
+    elements.reportContent.hidden = false;
     renderReport(report);
+    renderMap(preview);
     elements.askResultBlock.hidden = true;
-    setStatus(report.static_mode ? "Static demo" : "Ready");
+    setStatus(report.static_mode ? "Static demo" : "Ready", "ok");
   } catch (error) {
-    setStatus("Error");
-    renderError(error.message);
+    setStatus("Error", "error");
+    elements.emptyState.hidden = true;
+    elements.reportContent.hidden = false;
+    renderError(error.message || String(error));
+  } finally {
+    setAnalyzeButtonLoading(false);
   }
 }
 
 async function askQuestion() {
   const question = elements.questionInput.value.trim();
   if (!question) {
-    setStatus("Question required");
+    setStatus("Question required", "error");
     return;
   }
-  setStatus("Assessing");
+  setStatus("Assessing", "working");
   try {
-    const payload = { ...state.source, question };
+    const payload = { ...(state.source || {}), question };
     const result = await requestAssessment(payload, question);
     renderAssessment(result.assessment);
-    setStatus(result.static_mode ? "Static demo" : "Ready");
+    setStatus(result.static_mode ? "Static demo" : "Ready", "ok");
   } catch (error) {
-    setStatus("Error");
-    renderError(error.message);
+    setStatus("Error", "error");
+    renderError(error.message || String(error));
   }
 }
 
@@ -80,8 +157,11 @@ async function requestAnalysis(source) {
     return analyzeInBrowser(source);
   }
   try {
-    return await postJson("/api/analyze", source);
+    const data = await postJson("/api/analyze", source);
+    cachedStaticMode = false;
+    return data;
   } catch {
+    cachedStaticMode = true;
     return analyzeInBrowser(source);
   }
 }
@@ -97,8 +177,11 @@ async function requestAssessment(payload, question) {
     };
   }
   try {
-    return await postJson("/api/ask", payload);
+    const data = await postJson("/api/ask", payload);
+    cachedStaticMode = false;
+    return data;
   } catch {
+    cachedStaticMode = true;
     const report = state.report || (await analyzeInBrowser(payload));
     return {
       assessment: assessQuestionStatic(report.metadata, question),
@@ -110,6 +193,11 @@ async function requestAssessment(payload, question) {
 }
 
 function shouldUseStaticMode() {
+  if (cachedStaticMode !== null) return cachedStaticMode;
+  return probableStaticHost();
+}
+
+function probableStaticHost() {
   return window.location.hostname.endsWith("github.io") || window.location.protocol === "file:";
 }
 
@@ -145,7 +233,7 @@ function renderMetadata(metadata, displayName) {
   const rows = [
     ["Name", displayName || metadata.path],
     ["Format", metadata.format],
-    ["Geometry", metadata.geometry_types.join(", ") || "none"],
+    ["Geometry", (metadata.geometry_types || []).join(", ") || "none"],
     ["CRS", metadata.crs || "not detected"],
   ];
   elements.metadataSummary.innerHTML = rows
@@ -158,36 +246,50 @@ function renderList(container, items) {
 }
 
 function renderQuestions(questions) {
-  elements.questionsList.innerHTML = questions
-    .map((question) => {
-      return `
-        <article class="question-card">
-          <div class="tag-row">
-            <span class="tag ${question.status}">${formatStatus(question.status)}</span>
-            <span class="tag">${escapeHtml(question.category)}</span>
-          </div>
-          <h3>${escapeHtml(question.question)}</h3>
-          <p>${escapeHtml(question.reason)}</p>
-          <p><strong>Missing:</strong> ${escapeHtml(question.missing.join(", ") || "none")}</p>
-        </article>
-      `;
-    })
-    .join("");
+  const open = [];
+  const blocked = [];
+  for (const question of questions) {
+    if (question.status === "not_answerable") blocked.push(question);
+    else open.push(question);
+  }
+  elements.questionsList.innerHTML = open.map(renderQuestionCard).join("") || `
+    <p class="hint" style="grid-column:1/-1">All proposed questions need additional data — see the section below.</p>
+  `;
+  if (blocked.length) {
+    elements.blockedQuestions.hidden = false;
+    elements.blockedCount.textContent = String(blocked.length);
+    elements.blockedQuestionsList.innerHTML = blocked.map(renderQuestionCard).join("");
+  } else {
+    elements.blockedQuestions.hidden = true;
+    elements.blockedQuestions.removeAttribute("open");
+  }
+}
+
+function renderQuestionCard(question) {
+  return `
+    <article class="question-card ${question.status === "answerable" ? "answerable" : ""}">
+      <div class="tag-row">
+        <span class="tag ${question.status}">${formatStatus(question.status)}</span>
+        <span class="tag">${escapeHtml(question.category)}</span>
+      </div>
+      <h3>${escapeHtml(question.question)}</h3>
+      <p>${escapeHtml(question.reason)}</p>
+      <p><strong>Missing:</strong> ${escapeHtml(question.missing.join(", ") || "none")}</p>
+    </article>
+  `;
 }
 
 function renderFields(fields) {
   elements.fieldsTable.innerHTML = fields
-    .map((field) => {
-      return `
-        <tr>
-          <td>${escapeHtml(field.name)}</td>
-          <td>${escapeHtml(field.inferred_role)}</td>
-          <td>${escapeHtml(field.data_type)}</td>
-          <td>${field.non_null_count}</td>
-          <td>${field.unique_count}</td>
-        </tr>
-      `;
-    })
+    .map((field) => `
+      <tr>
+        <td>${escapeHtml(field.name)}</td>
+        <td><span class="role-pill" data-role="${escapeHtml(field.inferred_role)}">${formatStatus(field.inferred_role)}</span></td>
+        <td>${escapeHtml(field.data_type)}</td>
+        <td>${field.non_null_count}</td>
+        <td>${field.unique_count}</td>
+      </tr>
+    `)
     .join("");
 }
 
@@ -214,14 +316,76 @@ function renderError(message) {
       <p>${escapeHtml(message)}</p>
     </article>
   `;
+  elements.blockedQuestions.hidden = true;
 }
 
-function setStatus(text) {
+function renderMap(preview) {
+  if (!preview || (!preview.points?.length && !preview.geojson)) {
+    elements.mapBlock.hidden = true;
+    return;
+  }
+  if (typeof L === "undefined") {
+    elements.mapBlock.hidden = true;
+    return;
+  }
+  elements.mapBlock.hidden = false;
+
+  if (!mapInstance) {
+    mapInstance = L.map(elements.mapContainer, { scrollWheelZoom: false, attributionControl: true });
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      maxZoom: 18,
+      attribution: '© <a href="https://openstreetmap.org/copyright">OpenStreetMap</a>',
+    }).addTo(mapInstance);
+  }
+  if (mapLayer) {
+    mapLayer.remove();
+    mapLayer = null;
+  }
+
+  if (preview.geojson) {
+    mapLayer = L.geoJSON(preview.geojson, {
+      style: { color: "#176b4d", weight: 2, fillColor: "#176b4d", fillOpacity: 0.2 },
+      pointToLayer: (_feature, latlng) => L.circleMarker(latlng, {
+        radius: 5, color: "#0f4c39", fillColor: "#176b4d", fillOpacity: 0.85, weight: 1,
+      }),
+    }).addTo(mapInstance);
+    elements.mapMeta.textContent = `${preview.featureCount} feature(s)`;
+  } else if (preview.points?.length) {
+    mapLayer = L.layerGroup(
+      preview.points.map((point) =>
+        L.circleMarker([point[1], point[0]], {
+          radius: 5,
+          color: "#0f4c39",
+          fillColor: "#176b4d",
+          fillOpacity: 0.85,
+          weight: 1,
+        })
+      )
+    ).addTo(mapInstance);
+    elements.mapMeta.textContent = `${preview.points.length} point(s)`;
+  }
+
+  const bounds = mapLayer.getBounds?.();
+  if (bounds && bounds.isValid()) {
+    mapInstance.fitBounds(bounds, { padding: [24, 24], maxZoom: 14 });
+  }
+  setTimeout(() => mapInstance.invalidateSize(), 60);
+}
+
+function setStatus(text, state) {
   elements.status.textContent = text;
+  if (state === "working") elements.status.dataset.state = "working";
+  else if (state === "error") elements.status.dataset.state = "error";
+  else delete elements.status.dataset.state;
+}
+
+function setAnalyzeButtonLoading(loading) {
+  elements.analyzeButton.disabled = loading;
+  elements.analyzeButton.textContent = loading ? "Analyzing…" : "Analyze dataset";
 }
 
 function formatStatus(status) {
-  return status.replaceAll("_", " ");
+  return String(status).replaceAll("_", " ");
 }
 
 function escapeHtml(value) {
@@ -238,18 +402,108 @@ function escapeHtml(value) {
   });
 }
 
-analyze();
+function downloadReport(format) {
+  if (!state.report) return;
+  let content;
+  let filename;
+  let mime;
+  if (format === "json") {
+    content = JSON.stringify(state.report, null, 2);
+    filename = "geobrief-report.json";
+    mime = "application/json";
+  } else {
+    content = buildMarkdownReport(state.report);
+    filename = "geobrief-report.md";
+    mime = "text/markdown";
+  }
+  const blob = new Blob([content], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+
+function buildMarkdownReport(report) {
+  const { metadata, semantic_profile, questions, display_name } = report;
+  const lines = [];
+  lines.push(`# GeoBrief report — ${display_name || metadata.path}`);
+  lines.push("");
+  lines.push(`- **Theme:** ${semantic_profile.likely_theme}`);
+  lines.push(`- **Entity:** ${semantic_profile.likely_entity}`);
+  lines.push(`- **Confidence:** ${semantic_profile.confidence}`);
+  lines.push(`- **Feature count:** ${metadata.feature_count}`);
+  lines.push(`- **Geometry:** ${(metadata.geometry_types || []).join(", ") || "none"}`);
+  lines.push(`- **CRS:** ${metadata.crs || "not detected"}`);
+  lines.push("");
+  lines.push("## Capabilities");
+  lines.push("");
+  semantic_profile.capabilities.forEach((c) => lines.push(`- ${c}`));
+  lines.push("");
+  lines.push("## Warnings");
+  lines.push("");
+  if (semantic_profile.warnings?.length) {
+    semantic_profile.warnings.forEach((w) => lines.push(`- ${w}`));
+  } else {
+    lines.push("- No major warnings found.");
+  }
+  lines.push("");
+  lines.push("## Questions");
+  lines.push("");
+  questions.forEach((q) => {
+    lines.push(`### ${q.question}`);
+    lines.push("");
+    lines.push(`- Status: \`${q.status}\``);
+    lines.push(`- Category: ${q.category}`);
+    lines.push(`- Reason: ${q.reason}`);
+    if (q.missing?.length) lines.push(`- Missing: ${q.missing.join(", ")}`);
+    lines.push("");
+  });
+  lines.push("## Fields");
+  lines.push("");
+  lines.push("| Field | Role | Type | Non-null | Unique |");
+  lines.push("| --- | --- | --- | --- | --- |");
+  metadata.fields.forEach((f) => {
+    lines.push(`| ${f.name} | ${f.inferred_role} | ${f.data_type} | ${f.non_null_count} | ${f.unique_count} |`);
+  });
+  lines.push("");
+  lines.push(`_Generated by GeoBrief on ${new Date().toISOString().slice(0, 10)}._`);
+  return lines.join("\n");
+}
+
+async function buildPreview(source) {
+  try {
+    const dataset = await readBrowserDataset(source);
+    if (dataset.__rawGeoJson) {
+      return { geojson: dataset.__rawGeoJson, featureCount: dataset.feature_count };
+    }
+    return { points: dataset.__points || [] };
+  } catch {
+    return null;
+  }
+}
 
 async function analyzeInBrowser(source) {
   const dataset = await readBrowserDataset(source);
   const profile = buildStaticSemanticProfile(dataset);
+  const cleanMetadata = stripPrivate(dataset);
   return {
-    metadata: dataset,
+    metadata: cleanMetadata,
     semantic_profile: profile,
-    questions: generateStaticQuestions(dataset, profile),
-    display_name: source.sample || source.filename || dataset.path,
+    questions: generateStaticQuestions(cleanMetadata),
+    display_name: source.sample || source.filename || cleanMetadata.path,
     static_mode: true,
   };
+}
+
+function stripPrivate(dataset) {
+  const copy = { ...dataset };
+  delete copy.__rawGeoJson;
+  delete copy.__points;
+  return copy;
 }
 
 async function readBrowserDataset(source) {
@@ -302,6 +556,7 @@ function readCsvStatic(path, content) {
     bbox: bboxFromPoints(points),
     fields: inferStaticFields(rows, fieldNames),
     sample_values: sampleValues(rows, fieldNames),
+    __points: points,
   };
 }
 
@@ -326,6 +581,8 @@ function readGeoJsonStatic(path, content) {
     bbox: bboxFromPoints(points),
     fields: inferStaticFields(rows, fieldNames),
     sample_values: sampleValues(rows, fieldNames),
+    __rawGeoJson: payload,
+    __points: points,
   };
 }
 
@@ -380,12 +637,12 @@ function inferFieldRoleStatic(name, values) {
     coordinate: ["lat", "latitude", "lon", "lng", "long", "longitude", "x", "y"],
     identifier: ["id", "uuid", "code", "fid", "objectid", "identifier"],
     name: ["name", "title", "label"],
-    category: ["type", "class", "category", "status", "use", "kind"],
+    category: ["type", "class", "category", "status", "use", "kind", "mode"],
     administrative_area: ["district", "ward", "county", "state", "region", "neighborhood"],
-    time: ["date", "year", "month", "time", "timestamp", "updated", "created", "opened"],
-    capacity: ["capacity", "seats", "beds", "places", "slots"],
+    time: ["date", "year", "month", "time", "timestamp", "updated", "created", "opened", "assessed"],
+    capacity: ["capacity", "seats", "beds", "places", "slots", "riders"],
     population: ["population", "pop", "residents", "households"],
-    risk_indicator: ["risk", "hazard", "score", "index", "vulnerability", "exposure"],
+    risk_indicator: ["risk", "hazard", "score", "index", "vulnerability", "exposure", "level"],
     measurement: ["area", "length", "height", "value", "amount", "count", "total", "density"],
   };
   for (const [role, words] of Object.entries(patterns)) {
@@ -453,8 +710,8 @@ function inferThemeStatic(text) {
     "healthcare": ["hospital", "clinic", "doctor", "health", "medical", "pharmacy"],
     "public services / facilities": ["facility", "service", "capacity", "public", "library", "office", "center"],
     "parks / green space": ["park", "garden", "green", "recreation", "playground"],
-    "transportation": ["road", "street", "station", "stop", "route", "transit", "rail"],
-    "hazards / risk": ["risk", "hazard", "flood", "fire", "damage", "exposure", "vulnerability"],
+    "transportation": ["road", "street", "station", "stop", "route", "transit", "rail", "subway", "sbahn", "bus"],
+    "hazards / risk": ["risk", "hazard", "flood", "fire", "damage", "exposure", "vulnerability", "zone"],
     "population / demographics": ["population", "income", "age", "household", "census", "density"],
   };
   let best = ["general geospatial dataset", 0];
@@ -580,7 +837,7 @@ function bboxFromPoints(points) {
 
 function collectCoordinates(value, points) {
   if (!Array.isArray(value)) return;
-  if (value.length >= 2 && Number.isFinite(Number(value[0])) && Number.isFinite(Number(value[1]))) {
+  if (value.length >= 2 && Number.isFinite(Number(value[0])) && Number.isFinite(Number(value[1])) && !Array.isArray(value[0])) {
     points.push([Number(value[0]), Number(value[1])]);
     return;
   }

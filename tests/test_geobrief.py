@@ -91,8 +91,8 @@ class GeoBriefWebTests(unittest.TestCase):
     def test_frontend_page_is_served(self) -> None:
         html = self._get("/geobrief")
 
-        self.assertIn("<title>GeoBrief</title>", html)
-        self.assertIn("Question Discovery", html)
+        self.assertIn("GeoBrief", html)
+        self.assertIn("Question discovery", html)
 
     def test_tools_homepage_is_served(self) -> None:
         html = self._get("/")

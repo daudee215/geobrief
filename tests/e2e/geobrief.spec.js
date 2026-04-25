@@ -11,6 +11,8 @@ test("GeoBrief web page analyzes and assesses a GIS question", async ({ page }) 
   await page.goto("http://127.0.0.1:8765/geobrief", { waitUntil: "networkidle" });
 
   await expect(page.getByRole("heading", { name: "GeoBrief" })).toBeVisible();
+
+  await page.locator("#emptyStateButton").click();
   await expect(page.locator("#themeValue")).toContainText("public services");
   await expect(page.locator("#entityValue")).toContainText("point locations");
   await expect(page.locator(".question-card")).toHaveCount(8);
@@ -38,6 +40,7 @@ test("GeoBrief works in static online mode without the Python API", async ({ pag
 
   await page.goto("http://127.0.0.1:8765/site/geobrief.html", { waitUntil: "networkidle" });
 
+  await page.locator("#emptyStateButton").click();
   await expect(page.locator("#status")).toContainText("Static demo");
   await expect(page.locator("#themeValue")).toContainText("public services");
   await expect(page.locator(".question-card")).toHaveCount(8);
