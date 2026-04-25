@@ -76,6 +76,9 @@ async function askQuestion() {
 }
 
 async function requestAnalysis(source) {
+  if (shouldUseStaticMode()) {
+    return analyzeInBrowser(source);
+  }
   try {
     return await postJson("/api/analyze", source);
   } catch {
@@ -84,6 +87,15 @@ async function requestAnalysis(source) {
 }
 
 async function requestAssessment(payload, question) {
+  if (shouldUseStaticMode()) {
+    const report = state.report || (await analyzeInBrowser(payload));
+    return {
+      assessment: assessQuestionStatic(report.metadata, question),
+      metadata: report.metadata,
+      semantic_profile: report.semantic_profile,
+      static_mode: true,
+    };
+  }
   try {
     return await postJson("/api/ask", payload);
   } catch {
@@ -95,6 +107,10 @@ async function requestAssessment(payload, question) {
       static_mode: true,
     };
   }
+}
+
+function shouldUseStaticMode() {
+  return window.location.hostname.endsWith("github.io") || window.location.protocol === "file:";
 }
 
 async function postJson(url, payload) {
