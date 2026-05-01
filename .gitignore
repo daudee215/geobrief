@@ -12,3 +12,10 @@ node_modules/
 playwright-report/
 test-results/
 
+
+# Layout-audit outputs
+node_modules/
+audit-report.json
+screenshots/
+playwright-report/
+test-results/
